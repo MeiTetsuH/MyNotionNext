@@ -383,6 +383,39 @@ describe('Field Notes Theme Validations & Bug Fixes', () => {
           pageCover: ''
         })
       ).toBe('/themes/field-notes/assets/odaiba-fireworks.jpg')
+
+      const withTemplateStockCover = getCombinedPhotos(
+        [
+          {
+            id: 'n-odaiba',
+            category: '拍的照片',
+            slug: 'article/photo-odaiba-fireworks',
+            date: { start_date: '2026-12-19' },
+            title:
+              '冬夜，桥边的花火 || Winter fireworks by the bridge || 冬の夜、橋のそばの花火',
+            summary:
+              '东京 · 台场 || Odaiba, Tokyo || 東京・お台場 @ iPhone Air · 45mm · f/1.6 · 1/60s · ISO 320 @ 晴朗的冬夜，花火和一排船灯一起把海面照亮。',
+            pageCover: 'https://www.notion.so/images/page-cover/solid_beige.png',
+            pageCoverThumbnail: 'https://www.notion.so/images/page-cover/solid_beige.png'
+          }
+        ],
+        'zh'
+      )
+      const matchedOdaiba = withTemplateStockCover.find(p => p.key === 'notion-n-odaiba')
+      expect(matchedOdaiba).toMatchObject({
+        isNotion: true,
+        thumbSrc: '/themes/field-notes/assets/odaiba-fireworks-small.jpg',
+        fullSrc: '/themes/field-notes/assets/odaiba-fireworks.jpg',
+        camera: 'iPhone Air',
+        ratio: 4 / 3
+      })
+      expect(
+        resolvePhotoCover({
+          category: '拍的照片',
+          slug: 'article/photo-odaiba-fireworks',
+          pageCover: 'https://www.notion.so/images/page-cover/solid_beige.png'
+        })
+      ).toBe('/themes/field-notes/assets/odaiba-fireworks.jpg')
     })
   })
 

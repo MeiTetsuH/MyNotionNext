@@ -264,20 +264,29 @@ function findMatchedLocalPhoto(post) {
   return { matchedLocal, rawCover, decodedCover, cleanSlug }
 }
 
+const isStockNotionCover = url => /\/images\/page-cover\//i.test(String(url || ''))
+
+function shouldUseCanonicalPhotoAsset(matchedLocal, rawCover, decodedCover) {
+  return Boolean(
+    matchedLocal &&
+      (!rawCover ||
+        isStockNotionCover(decodedCover) ||
+        decodedCover.includes(`/assets/${matchedLocal.meta.file}.jpg`))
+  )
+}
+
 /**
  * Resolve canonical static photo cover URL for photo posts when `page_cover` is
- * omitted in Notion Custom Layout or points to `/assets/<file>.jpg`.
+ * omitted in Notion Custom Layout, inherits Notion's stock template cover, or
+ * points to `/assets/<file>.jpg`.
  */
 export function resolvePhotoCover(post) {
   if (!post || getPostSection(post) !== 'photo') return ''
   const { matchedLocal, rawCover, decodedCover } = findMatchedLocalPhoto(post)
-  if (
-    matchedLocal &&
-    (!rawCover || decodedCover.includes(`/assets/${matchedLocal.meta.file}.jpg`))
-  ) {
+  if (shouldUseCanonicalPhotoAsset(matchedLocal, rawCover, decodedCover)) {
     return `/themes/field-notes/assets/${matchedLocal.meta.file}.jpg`
   }
-  return rawCover
+  return isStockNotionCover(decodedCover) ? '' : rawCover
 }
 
 /**
@@ -329,10 +338,11 @@ export function getCombinedPhotos(allPages = [], lang = 'zh') {
       const formattedDate = formatNotionDate(p)
       const titleText = parseMultiLang(p.title, lang)
 
-      const usesCanonicalAsset =
-        matchedLocal &&
-        (!rawCover ||
-          decodedCover.includes(`/assets/${matchedLocal.meta.file}.jpg`))
+      const usesCanonicalAsset = shouldUseCanonicalPhotoAsset(
+        matchedLocal,
+        rawCover,
+        decodedCover
+      )
 
       const thumbSrc = usesCanonicalAsset
         ? `/themes/field-notes/assets/${matchedLocal.meta.file}-small.jpg`
