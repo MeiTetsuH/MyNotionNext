@@ -47,19 +47,34 @@ export function parseMultiLang(str, lang = 'zh') {
 const PHOTO_SETTINGS_PATTERN =
   /\b\d+(?:\.\d+)?\s?mm\b|\bf\/\d|\biso\s?\d|\b1\/\d+|\b\d{1,2}(?:\.\d+)?s\b/i
 
+function splitCameraAndSettings(rawSettings = '') {
+  const parts = String(rawSettings)
+    .split(/\s*·\s*/)
+    .map(s => s.trim())
+    .filter(Boolean)
+  if (
+    parts.length >= 2 &&
+    !PHOTO_SETTINGS_PATTERN.test(parts[0]) &&
+    PHOTO_SETTINGS_PATTERN.test(parts.slice(1).join(' · '))
+  ) {
+    return { camera: parts[0], settings: parts.slice(1).join(' · ') }
+  }
+  return { camera: '', settings: String(rawSettings).trim() }
+}
+
 /**
- * 结构化解析照片专用 summary："地点(可三语) @ 参数 @ 描述(可三语)" 或 "地点(可三语) @ 参数"
+ * 结构化解析照片专用 summary："地点(可三语) @ [器材 · ]参数 @ 描述(可三语)" 或 "地点(可三语) @ [器材 · ]参数"
  * 只用于照片文章（getPostSection === 'photo'），普通文章摘要请用 parseMultiLang
  */
 export function parsePhotoSummary(str, lang = 'zh') {
-  if (!str) return { place: '', settings: '', description: '' }
+  if (!str) return { place: '', camera: '', settings: '', description: '' }
   const raw = String(str).trim()
   const segments = raw.split(/\s+@\s+/).map(s => s.trim())
   if (segments.length >= 3) {
     const place = parseMultiLang(segments[0] || '', lang)
-    const settings = segments[1] || ''
+    const { camera, settings } = splitCameraAndSettings(segments[1] || '')
     const description = parseMultiLang(segments.slice(2).join(' @ '), lang)
-    return { place, settings, description }
+    return { place, camera, settings, description }
   }
   if (segments.length === 2) {
     const place = parseMultiLang(segments[0] || '', lang)
@@ -69,16 +84,19 @@ export function parsePhotoSummary(str, lang = 'zh') {
     const looksLikeSettings =
       PHOTO_SETTINGS_PATTERN.test(second) && !second.includes('||')
     if (looksLikeSettings) {
-      return { place, settings: second, description: '' }
+      const { camera, settings } = splitCameraAndSettings(second)
+      return { place, camera, settings, description: '' }
     }
     return {
       place,
+      camera: '',
       settings: '',
       description: parseMultiLang(second, lang)
     }
   }
   return {
     place: '',
+    camera: '',
     settings: '',
     description: parseMultiLang(raw, lang)
   }
@@ -228,33 +246,76 @@ const LOCAL_PHOTO_BY_FILE = new Map(
   ])
 )
 
+function findMatchedLocalPhoto(post) {
+  if (!post) return { matchedLocal: null, rawCover: '', decodedCover: '', cleanSlug: '' }
+  const slugStr = String(post.slug || '').trim()
+  const cleanSlug = slugStr.replace(/^\/?(?:en\/|ja\/)?(?:article\/)?/i, '')
+  const fileSlug = cleanSlug.startsWith('photo-') ? cleanSlug.slice(6) : ''
+  const rawCover = String(post.pageCover || post.pageCoverThumbnail || '')
+  let decodedCover = rawCover
+  try {
+    decodedCover = decodeURIComponent(rawCover)
+  } catch {}
+  const coverFileMatch = decodedCover.match(/\/assets\/([a-z0-9-]+?)(?:-small)?\.jpg/i)
+  const matchedLocal =
+    (fileSlug && LOCAL_PHOTO_BY_FILE.get(fileSlug)) ||
+    (coverFileMatch && LOCAL_PHOTO_BY_FILE.get(coverFileMatch[1])) ||
+    null
+  return { matchedLocal, rawCover, decodedCover, cleanSlug }
+}
+
 /**
- * 构建完整拍立得照片列表（Notion 优先驱动，无照片时回退本地 17 张照片）
+ * Resolve canonical static photo cover URL for photo posts when `page_cover` is
+ * omitted in Notion Custom Layout or points to `/assets/<file>.jpg`.
+ */
+export function resolvePhotoCover(post) {
+  if (!post || getPostSection(post) !== 'photo') return ''
+  const { matchedLocal, rawCover, decodedCover } = findMatchedLocalPhoto(post)
+  if (
+    matchedLocal &&
+    (!rawCover || decodedCover.includes(`/assets/${matchedLocal.meta.file}.jpg`))
+  ) {
+    return `/themes/field-notes/assets/${matchedLocal.meta.file}.jpg`
+  }
+  return rawCover
+}
+
+/**
+ * 构建完整拍立得照片列表（Notion 优先驱动，自动合并尚未建 Notion 条目的本地照片）
  */
 export function getCombinedPhotos(allPages = [], lang = 'zh') {
   const t = key => translations[lang]?.[key] || translations.zh?.[key] || ''
 
+  const buildLocalPhoto = (id, orderIdx) => {
+    const p = rawPhotos[id]
+    return {
+      key: `local-${id}`,
+      isNotion: false,
+      orderHint: orderIdx,
+      thumbSrc: `/themes/field-notes/assets/${p.file}-small.jpg`,
+      fullSrc: `/themes/field-notes/assets/${p.file}.jpg`,
+      ratio: p.ratio || 1.5,
+      title: t(`photoTitle${id}`),
+      alt: t(`photoAlt${id}`),
+      place: t(p.place),
+      date: p.date,
+      camera: p.camera,
+      settings: p.settings,
+      description: p.description ? t(p.description) : ''
+    }
+  }
+
   const notionPhotoPages = (allPages || []).filter(p => getPostSection(p) === 'photo')
+  const matchedLocalIds = new Set()
 
   const notionPhotos = notionPhotoPages
     .map((p, idx) => {
-      const slugStr = String(p.slug || '').trim()
-      const cleanSlug = slugStr.replace(/^\/?(?:en\/|ja\/)?(?:article\/)?/i, '')
-      const fileSlug = cleanSlug.startsWith('photo-') ? cleanSlug.slice(6) : ''
-      const rawCover = String(p.pageCover || p.pageCoverThumbnail || '')
-      let decodedCover = rawCover
-      try {
-        decodedCover = decodeURIComponent(rawCover)
-      } catch {}
-      const coverFileMatch = decodedCover.match(/\/assets\/([a-z0-9-]+?)(?:-small)?\.jpg/i)
-      const matchedLocal =
-        (fileSlug && LOCAL_PHOTO_BY_FILE.get(fileSlug)) ||
-        (coverFileMatch && LOCAL_PHOTO_BY_FILE.get(coverFileMatch[1])) ||
-        null
+      const { matchedLocal, rawCover, decodedCover, cleanSlug } = findMatchedLocalPhoto(p)
 
-      // summary 格式约定: "地点(可三语) @ 参数 @ 描述(可三语)" 或 "地点(可三语) @ 参数"
+      // summary 格式约定: "地点(可三语) @ [器材 · ]参数 @ 描述(可三语)" 或 "地点(可三语) @ [器材 · ]参数"
       const {
         place: placeTextRaw,
+        camera: cameraTextRaw,
         settings: settingsTextRaw,
         description: descTextRaw
       } = parsePhotoSummary(p.summary, lang)
@@ -283,6 +344,10 @@ export function getCombinedPhotos(allPages = [], lang = 'zh') {
         ? t(`photoAlt${matchedLocal.rawId}`) || titleText
         : titleText
 
+      if (matchedLocal && fullSrc) {
+        matchedLocalIds.add(matchedLocal.rawId)
+      }
+
       return {
         key: `notion-${p.id || p.short_id || cleanSlug || idx}`,
         isNotion: true,
@@ -294,7 +359,8 @@ export function getCombinedPhotos(allPages = [], lang = 'zh') {
         alt: altText,
         place: placeText,
         date: formattedDate || (matchedLocal ? matchedLocal.meta.date : ''),
-        camera: matchedLocal ? matchedLocal.meta.camera : 'FUJIFILM X-S20',
+        camera:
+          cameraTextRaw || (matchedLocal ? matchedLocal.meta.camera : 'FUJIFILM X-S20'),
         settings: settingsText,
         description: descText,
         slug: p.slug,
@@ -304,7 +370,12 @@ export function getCombinedPhotos(allPages = [], lang = 'zh') {
     .filter(p => Boolean(p.fullSrc))
 
   if (notionPhotos.length > 0) {
-    return notionPhotos.sort((a, b) => {
+    const unmatchedLocalPhotos = photoOrder
+      .map((id, orderIdx) => ({ id, orderIdx }))
+      .filter(({ id }) => !matchedLocalIds.has(id))
+      .map(({ id, orderIdx }) => buildLocalPhoto(id, orderIdx))
+
+    return [...notionPhotos, ...unmatchedLocalPhotos].sort((a, b) => {
       if (a.date && b.date && a.date !== b.date) {
         return a.date.localeCompare(b.date)
       }
@@ -314,23 +385,7 @@ export function getCombinedPhotos(allPages = [], lang = 'zh') {
     })
   }
 
-  return photoOrder.map(id => {
-    const p = rawPhotos[id]
-    return {
-      key: `local-${id}`,
-      isNotion: false,
-      thumbSrc: `/themes/field-notes/assets/${p.file}-small.jpg`,
-      fullSrc: `/themes/field-notes/assets/${p.file}.jpg`,
-      ratio: p.ratio || 1.5,
-      title: t(`photoTitle${id}`),
-      alt: t(`photoAlt${id}`),
-      place: t(p.place),
-      date: p.date,
-      camera: p.camera,
-      settings: p.settings,
-      description: p.description ? t(p.description) : ''
-    }
-  })
+  return photoOrder.map((id, orderIdx) => buildLocalPhoto(id, orderIdx))
 }
 
 /**

@@ -51,6 +51,7 @@ import {
   parseNotionWorkProject,
   projects as defaultProjects,
   resolveLocalizedBlockMap,
+  resolvePhotoCover,
   resolvePostHref
 } from './data'
 
@@ -134,7 +135,7 @@ const LayoutBaseInner = props => {
     [allLocalizedItems]
   )
 
-  // 4. Left Polaroid rope photos (Notion photo posts + 17 local photos)
+  // 4. Left Polaroid rope photos (Notion photo posts + local photo archive)
   const combinedPhotos = useMemo(
     () => getCombinedPhotos(allPagesSource, lang),
     [allPagesSource, lang]
@@ -519,7 +520,10 @@ const ArticleDetail = ({ post, lock, validPassword }) => {
   }
 
   const formattedDate = formatNotionDate(post)
-  const coverImg = post.pageCover || post.pageCoverThumbnail
+  const coverImg =
+    (isPhotoPost && resolvePhotoCover(post)) ||
+    post.pageCover ||
+    post.pageCoverThumbnail
   const rawTags = post.tags || post.tagItems || []
   const cleanTags = filterDisplayTags(rawTags)
 
@@ -764,6 +768,7 @@ const LayoutPostList = props => {
 const LayoutCategoryIndex = props => {
   const { categoryOptions = [] } = props
   const { lang, t } = useLang()
+  const { combinedPhotos = [] } = useFieldNotes() || {}
 
   return (
     <div className='fn-page wrap'>
@@ -774,16 +779,23 @@ const LayoutCategoryIndex = props => {
       <SectionHead eyebrow='INDEX BY CATEGORY' title={t('category')} />
 
       <div className='fn-posters'>
-        {categoryOptions.map((cat, idx) => (
-          <Poster
-            key={cat.name || idx}
-            href={`/category/${encodeURIComponent(cat.name)}`}
-            no={`#${String(idx + 1).padStart(2, '0')}`}
-            category={`${cat.count || 0} NOTES`}
-            title={localizeCategory(cat.name, lang)}
-            cta={t('readMore')}
-          />
-        ))}
+        {categoryOptions.map((cat, idx) => {
+          const isPhotoCat = getPostSection({ category: cat.name }) === 'photo'
+          const count =
+            isPhotoCat && combinedPhotos.length > 0
+              ? Math.max(cat.count || 0, combinedPhotos.length)
+              : cat.count || 0
+          return (
+            <Poster
+              key={cat.name || idx}
+              href={`/category/${encodeURIComponent(cat.name)}`}
+              no={`#${String(idx + 1).padStart(2, '0')}`}
+              category={`${count} NOTES`}
+              title={localizeCategory(cat.name, lang)}
+              cta={t('readMore')}
+            />
+          )
+        })}
       </div>
     </div>
   )

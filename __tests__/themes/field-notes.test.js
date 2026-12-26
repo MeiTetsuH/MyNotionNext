@@ -11,6 +11,7 @@ import {
   createTranslator,
   parseNotionWorkProject,
   extractNoteLines,
+  resolvePhotoCover,
   resolvePostHref
 } from '@/themes/field-notes/data'
 import {
@@ -78,11 +79,21 @@ describe('Field Notes Theme Validations & Bug Fixes', () => {
       )
     })
 
-    test('recognises settings without a focal length', () => {
+    test('recognises settings without a focal length and optional camera prefix', () => {
       const parsed = parsePhotoSummary('东京 || Tokyo || 東京 @ f/2 · 1/60 · ISO 800', 'en')
       expect(parsed.place).toBe('Tokyo')
+      expect(parsed.camera).toBe('')
       expect(parsed.settings).toBe('f/2 · 1/60 · ISO 800')
       expect(parsed.description).toBe('')
+
+      const withCamera = parsePhotoSummary(
+        '东京 · 台场 || Odaiba, Tokyo || 東京・お台場 @ iPhone Air · 45mm · f/1.6 · 1/60s · ISO 320 @ 冬夜花火',
+        'ja'
+      )
+      expect(withCamera.place).toBe('東京・お台場')
+      expect(withCamera.camera).toBe('iPhone Air')
+      expect(withCamera.settings).toBe('45mm · f/1.6 · 1/60s · ISO 320')
+      expect(withCamera.description).toBe('冬夜花火')
     })
 
     test('does not mistake prose in the second segment for camera settings', () => {
@@ -300,7 +311,9 @@ describe('Field Notes Theme Validations & Bug Fixes', () => {
   describe('Polaroid viewer aspect ratio metadata', () => {
     test('provides synchronous aspect ratio for portrait and landscape photos', () => {
       const combined = getCombinedPhotos([], 'ja')
+      expect(combined).toHaveLength(18)
       const portraitFiles = new Set(['tree', 'bamboo', 'north', 'sengen', 'fuji-sea'])
+      const fourThreeFiles = new Set(['odaiba-fireworks'])
       for (const item of combined) {
         expect(typeof item.ratio).toBe('number')
         const fileMatch = item.fullSrc.match(/\/assets\/([a-z0-9-]+)\.jpg$/)
@@ -308,12 +321,68 @@ describe('Field Notes Theme Validations & Bug Fixes', () => {
         if (portraitFiles.has(fileName)) {
           expect(item.ratio).toBeLessThan(0.95)
           expect(item.ratio).toBeCloseTo(2 / 3, 2)
+        } else if (fourThreeFiles.has(fileName)) {
+          expect(item.ratio).toBeCloseTo(4 / 3, 3)
         } else {
           expect(item.ratio).toBeCloseTo(1.5, 2)
         }
       }
       expect(heroPhotos[0].ratio).toBeCloseTo(4 / 3, 3)
       expect(heroPhotos[1].ratio).toBeCloseTo(3 / 4, 3)
+    })
+
+    test('merges unmatched local photos with Notion photo pages and localizes Odaiba fireworks in 3 languages', () => {
+      const notionSubset = [
+        {
+          id: 'n-harumi-cloud',
+          category: '拍的照片',
+          slug: 'article/photo-harumi-cloud',
+          date: { start_date: '2026-10-24' },
+          title: '花火，把云照亮 || Fireworks lighting up the clouds || 花火が、雲を照らす',
+          summary:
+            '东京 · 晴海 || Harumi, Tokyo || 東京・晴海 @ 33mm · f/8 · 2s · ISO 160 @ 云遮住了一半花火，也接住了它的光。 || The cloud hid half the firework, and caught its light. || 雲は花火の半分を隠し、その光を受け止めていた。'
+        }
+      ]
+
+      const zhList = getCombinedPhotos(notionSubset, 'zh')
+      expect(zhList).toHaveLength(18)
+      expect(
+        zhList.filter(p => p.fullSrc.endsWith('/harumi-cloud.jpg'))
+      ).toHaveLength(1)
+      const odaibaZh = zhList[zhList.length - 1]
+      expect(odaibaZh).toMatchObject({
+        isNotion: false,
+        fullSrc: '/themes/field-notes/assets/odaiba-fireworks.jpg',
+        thumbSrc: '/themes/field-notes/assets/odaiba-fireworks-small.jpg',
+        date: '2026.12.19',
+        camera: 'iPhone Air',
+        settings: '45mm · f/1.6 · 1/60s · ISO 320',
+        place: '东京 · 台场',
+        title: '冬夜，桥边的花火',
+        description: '晴朗的冬夜，花火和一排船灯一起把海面照亮。'
+      })
+
+      const enOdaiba = getCombinedPhotos(notionSubset, 'en')[17]
+      expect(enOdaiba.place).toBe('Odaiba, Tokyo')
+      expect(enOdaiba.title).toBe('Winter fireworks by the bridge')
+      expect(enOdaiba.description).toBe(
+        'On a clear winter night, fireworks and a row of lantern boats lit up the bay.'
+      )
+
+      const jaOdaiba = getCombinedPhotos(notionSubset, 'ja')[17]
+      expect(jaOdaiba.place).toBe('東京・お台場')
+      expect(jaOdaiba.title).toBe('冬の夜、橋のそばの花火')
+      expect(jaOdaiba.description).toBe(
+        'よく晴れた冬の夜、花火と屋形船の灯りが海面を照らしていた。'
+      )
+
+      expect(
+        resolvePhotoCover({
+          category: '拍的照片',
+          slug: 'article/photo-odaiba-fireworks',
+          pageCover: ''
+        })
+      ).toBe('/themes/field-notes/assets/odaiba-fireworks.jpg')
     })
   })
 

@@ -129,13 +129,22 @@ const photos = [
     "settings": "33mm · f/8 · 2s · ISO 160",
     "camera": "FUJIFILM X-S20",
     "description": "photoDesc16"
+  },
+  {
+    "file": "odaiba-fireworks",
+    "date": "2026.12.19",
+    "place": "placeOdaiba",
+    "settings": "45mm · f/1.6 · 1/60s · ISO 320",
+    "camera": "iPhone Air",
+    "ratio": 4 / 3,
+    "description": "photoDesc17"
   }
 ];
-// Phone snapshots belong only to the hero, separate from the camera timeline.
+// Phone snapshots belong only to the hero, separate from the main photo roll.
 const heroPhotos = [
   {file:'phone-waterfall', key:'heroWaterfall', date:'2025.06.29', camera:'iPhone', ratio: 4 / 3},
   {file:'phone-crane', key:'heroCrane', date:'2024', camera:'iPhone', ratio: 3 / 4}
 ];
-const photoOrder = [7, 8, 9, 10, 11, 12, 2, 0, 3, 6, 5, 4, 1, 13, 14, 15, 16];
+const photoOrder = [7, 8, 9, 10, 11, 12, 2, 0, 3, 6, 5, 4, 1, 13, 14, 15, 16, 17];
 
 export { projects, photos, heroPhotos, photoOrder };
